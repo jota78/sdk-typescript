@@ -8,15 +8,15 @@ The WebAssembly modules of this package are compiled from the Rust SDK, [sdk-rus
 |---|---|
 | Repository | `iceroot-network/sdk-rust` |
 | Branch | `dev` |
-| Commit | `48799ee54e200979dbb6897c74f9e620a2d2ab6e` |
-| What it adds | Per-session history negotiation, full and sealed transaction views, and finality checks for history reads |
+| Commit | `96f83dfe3c828a47de97931a364de86821f5de49` |
+| What it adds | Per-session history negotiation, full and sealed transaction views, and finality checks for history reads; the fee floor of a burn of an asset and of a time-locked transfer of several entries |
 
 To reproduce a build of this package from that commit:
 
 <!-- sample: plain -->
 ```sh
 git clone https://github.com/iceroot-network/sdk-rust.git ../sdk-rust
-git -C ../sdk-rust checkout 48799ee54e200979dbb6897c74f9e620a2d2ab6e
+git -C ../sdk-rust checkout 96f83dfe3c828a47de97931a364de86821f5de49
 npm ci && npm run build
 ```
 

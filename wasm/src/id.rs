@@ -275,9 +275,18 @@ impl IdFeeSchedule {
     }
 
     /// The fee floor, a decimal string, of a transaction of `kind` that is `length` bytes long
-    /// with `signatures` signatures.
-    pub fn floor(&self, kind: &str, length: u32, signatures: u32) -> Result<String> {
-        self.schedule.floor(kind, length, signatures)
+    /// with `signatures` signatures. `detail` is the JSON object `{ burnsRoot?, entries? }` for a
+    /// `burn` (is the asset ROOT) and a `time-lock-transfer` (its entries), whose floor the kind
+    /// alone does not decide.
+    pub fn floor(
+        &self,
+        kind: &str,
+        length: u32,
+        signatures: u32,
+        detail: Option<String>,
+    ) -> Result<String> {
+        self.schedule
+            .floor_detailed(kind, length, signatures, detail.as_deref())
     }
 }
 
@@ -1031,7 +1040,7 @@ impl IdSession {
 
 /// The nonce, whether the transaction carries the account key, and the fee floor of an account's
 /// next transaction, in JSON, from the `accountDetails` answer, the pending transactions (a JSON
-/// array) and the fee schedule.
+/// array) and the fee schedule. `detail` is as for [`IdFeeSchedule::floor`].
 #[wasm_bindgen(js_name = idSigningFacts)]
 pub fn id_signing_facts(
     details: &str,
@@ -1040,8 +1049,17 @@ pub fn id_signing_facts(
     kind: &str,
     length: u32,
     signatures: u32,
+    detail: Option<String>,
 ) -> Result<String> {
-    shared::api::signing_facts(details, pending, &fees.schedule, kind, length, signatures)
+    shared::api::signing_facts_for(
+        details,
+        pending,
+        &fees.schedule,
+        kind,
+        length,
+        signatures,
+        detail.as_deref(),
+    )
 }
 
 /// The sign-in message of version 2 of `request` on `chain`. `request` is JSON: `{ origin,

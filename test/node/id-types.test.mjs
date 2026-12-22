@@ -97,6 +97,30 @@ test("every type of the asset release builds, previews, signs and decodes", () =
   }
 });
 
+test("the schedule's floor and signingFacts give the floor of the draft, once the facts that decide it are named", () => {
+  const schedule = id.FeeSchedule.fromConfiguration(configuration);
+  const details = readFileSync(join(FIXTURES, "v2", "account-details.answer.json"), "utf8");
+  const entries = [900, 901, 902].map((unlockSlot) => ({ address: B, amount: 5_000_000n, unlockSlot }));
+  for (const [kind, draft, detail] of [
+    ["burn", builder().burnAsset(ASSET, 500n), { burnsRoot: false }],
+    ["burn", builder().burn(10n ** 17n), { burnsRoot: true }],
+    ["burn", builder().burn(10n ** 17n), undefined],
+    ["time-lock-transfer", builder().timeLockTransfer(ASSET, entries), { entries: 3 }],
+    ["time-lock-transfer", builder().timeLockTransfer(ASSET, entries.slice(1, 2)), undefined],
+    // The facts of another kind are ignored.
+    ["transfer", builder().transferAsset(ASSET, [{ address: B, amount: 1n }]), { burnsRoot: false, entries: 3 }],
+  ]) {
+    const length = draft.sign(alice).bytes.length;
+    const name = `${kind} ${JSON.stringify(detail)}`;
+    assert.equal(schedule.floor(kind, length, 1, detail), draft.summary.feeFloor, name);
+    assert.equal(id.signingFacts(details, [], schedule, kind, length, 1, detail).feeFloor, draft.summary.feeFloor, name);
+  }
+  for (const detail of [{ entries: 1.5 }, { entries: -1 }, { entries: 2 ** 32 }, { entries: Number.NaN }, { burnsRoot: "no" }]) {
+    assert.throws(() => schedule.floor("burn", 1000, 1, detail), (error) => error.code === "InvalidArgument", JSON.stringify(detail));
+    assert.throws(() => id.signingFacts(details, [], schedule, "burn", 1000, 1, detail), (error) => error.code === "InvalidArgument", JSON.stringify(detail));
+  }
+});
+
 test("an asset creation names its id; a time lock and a hash lock name the locks they open", () => {
   const create = builder().assetCreate({ name: "Test Coin", symbol: "TSTX", decimals: 6, supply: 10n });
   assert.match(create.createdAsset, /^[0-9a-f]{64}$/);

@@ -117,6 +117,9 @@ export async function idFormatsExample(phrase: string, network: string, transpor
   const relay: idFormats.IdRelay = await idFormats.IdRelay.connect(profile, "http://127.0.0.1:4003/api", { transport });
   const details: idFormats.IdAccountDetails = await relay.request("accountDetails", { address: sender });
   const facts: idFormats.SigningFacts = idFormats.signingFacts(details, [], relay.session.feeSchedule(), "transfer", signed.bytes.length, 1);
+  const ofLocks: idFormats.FeeFloorDetail = { entries: 3 };
+  const lockFloor: bigint = relay.session.feeSchedule().floor("time-lock-transfer", signed.bytes.length, 1, ofLocks);
+  void lockFloor;
   try {
     idFormats.checkName(1, "alice");
     idFormats.IdAddress.bytes("tice", sender);
