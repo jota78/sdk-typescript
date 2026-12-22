@@ -383,10 +383,11 @@ export interface IdWaitFinalOptions {
   /** Asked where the transaction is once the pool has let go of it. Without it, and without `block`, the wait ends with the reason `blockUnknown` at that point: the relay has no route from a transaction's id to its block. */
   readonly indexer?: IdFinalityIndexer;
   /**
-   * The indexer's event stream ({@link IdIndexer.events}): its `block.finalized` events wake the
-   * wait and make it read the transaction again. The wait carries on by polling when the stream
-   * ends or fails, and stops reading it when the wait is over. The stream is the caller's: it is
-   * not closed here.
+   * An event stream of the indexer for this wait alone ({@link IdIndexer.events}): its
+   * `block.finalized` events wake the wait and make it read the transaction again. The wait carries
+   * on by polling when the stream ends or fails. A stream can be read once and the wait reads it:
+   * its events reach nobody else, and it ends when the wait is over. A stream that was already read
+   * is refused with `InvalidArgument` before any request.
    */
   readonly events?: AsyncIterable<IdStreamOutput>;
   /** The time between two requests, in milliseconds (0 to 2^31 - 1); 2,000 by default. A rate limit that names a longer wait is waited out, up to a minute. */
@@ -595,7 +596,7 @@ export async function waitFinal(relay: IdFinalityRelay, transaction: Hex, option
       }
     }
   } finally {
-    // Stops reading the stream; a read that is waiting for its next event ends with the stream.
+    // Stops reading the stream, which ends it; a read that is waiting for its next event ends with that event.
     void reading?.return?.()?.catch(() => undefined);
   }
 }

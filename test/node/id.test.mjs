@@ -103,7 +103,9 @@ test("an asset transfer requires the asset release", () => {
   const builder = id.IdBuilder.create(chain, fees, sender, 2n);
   assert.throws(
     () => builder.transferAsset(asset, outputs),
-    (error) => error.code === "BuildRefused" && error.details.problem === "asset_not_accepted",
+    (error) =>
+      error.code === "BuildRefused" && error.details.problem === "asset_not_accepted" &&
+      error.problem === "asset_not_accepted" && error.refusal.problem === "asset_not_accepted",
   );
 });
 

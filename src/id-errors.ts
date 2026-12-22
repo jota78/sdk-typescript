@@ -87,6 +87,7 @@ export type BuildRefusalProblem =
   | "swap-self-trade"
   | "swap-too-large"
   | `offer-file:${string}`
+  | "asset_not_accepted"
   | "builder"
   | "other";
 
@@ -136,6 +137,7 @@ export type BuildRefusal =
       readonly member?: number;
     }
   | { readonly problem: `offer-file:${string}`; readonly code: string }
+  | { readonly problem: "asset_not_accepted"; readonly reason: string }
   | { readonly problem: "builder"; readonly reason: string };
 
 /**
@@ -192,6 +194,7 @@ const PROBLEM_NAMES: ReadonlySet<string> = new Set<BuildRefusalProblem>([
   "offer-maker",
   "swap-self-trade",
   "swap-too-large",
+  "asset_not_accepted",
   "builder",
   "other",
 ]);

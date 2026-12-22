@@ -316,6 +316,27 @@ test("a stream that fails costs only the early wake-up: the wait polls and goes 
   assert.equal(result.final, true);
 });
 
+test("an indexer's event stream is the wait's own: it is read once, and one that was already read is refused before any request", async () => {
+  const hello = `event: hello\ndata: ${JSON.stringify({ epoch: "0123456789abcdef", oldest_id: 1, newest_id: 10 })}\n\n`;
+  const opened = { text: hello + fixture("indexer-events.stream.txt").toString("utf8"), headers: { "content-type": "text/event-stream" } };
+  const { relay, sent } = await connect({ "/block/transaction": { file: "block-transaction.enforced.answer.json" } });
+  const { indexer } = await connectIndexer({ "/events": opened });
+  const asked = requested(sent, "/block/transaction");
+
+  const mine = indexer.events();
+  for await (const output of mine) {
+    assert.notEqual(output, undefined);
+    break;
+  }
+  await assert.rejects(relay.waitFinal(GENESIS_TX, { block: genesis, events: mine }), (error) => error.code === "InvalidArgument" && /already read/.test(error.message));
+  assert.equal(requested(sent, "/block/transaction"), asked);
+
+  const own = indexer.events();
+  const result = await relay.waitFinal(GENESIS_TX, { block: genesis, events: own });
+  assert.equal(result.final, true);
+  await assert.rejects(async () => { for await (const _ of own); }, (error) => error.code === "InvalidArgument");
+});
+
 test("the wait ends on a timeout and on an abort, and refuses bad options", async (t) => {
   const { relay } = await connect({
     "/block/transaction": { file: "block-transaction.pending.answer.json" },
