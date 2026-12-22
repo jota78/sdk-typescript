@@ -47,7 +47,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import vm from "node:vm";
@@ -389,12 +389,15 @@ function classicScriptEntry(module) {
 
 // Resolves the loader and the glue of one target. The glue stays a separate file next to the
 // bundle, unchanged from wasm-bindgen, so bundlers see the usual new URL(..., import.meta.url).
+// esbuild writes the path of an external file as it is given here. The core module's loader is
+// shared by the root, vote and keystore entries, so it is in chunks/, one directory below its glue;
+// the loaders of the other modules are in their one entry.
 function targetPlugin(target) {
   return {
     name: `iceroot-${target}`,
     setup(build) {
       const glueOf = (key) => `./${ALL_MODULES.find((module) => module.key === key).outName}.js`;
-      build.onResolve({ filter: /^#glue\/(web|node)$/ }, () => ({ path: glueOf("core"), external: true }));
+      build.onResolve({ filter: /^#glue\/(web|node)$/ }, () => ({ path: `.${glueOf("core")}`, external: true }));
       build.onResolve({ filter: /^#glue-id\/(web|node)$/ }, () => ({ path: glueOf("id"), external: true }));
       build.onResolve({ filter: /^#glue-legacy\/(web|node)$/ }, () => ({ path: glueOf("legacy"), external: true }));
       // The validator's builders of the ID entry: in the Node build only.
@@ -492,7 +495,7 @@ function checkIsolation(target, metafile) {
     const others = MODULES.filter((_, index) => index !== own);
     const { files, imports } = reachable(file);
     for (const name of imports) {
-      if (others.some((other) => name === `./${other.outName}.js`)) {
+      if (others.some((other) => basename(name) === `${other.outName}.js`)) {
         fail(`the ${target} entry ${file} imports the other module's glue ${name}`);
       }
     }

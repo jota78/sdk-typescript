@@ -65,7 +65,10 @@
     "dist",
     "NOTICE"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/init.ts",
+    "./dist/node/**/*.js"
+  ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:test": "node scripts/build.mjs --variant test",

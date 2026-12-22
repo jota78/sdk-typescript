@@ -26,6 +26,8 @@
  * @module
  */
 
+// Loads the core module in Node when this entry is imported alone.
+import "./init.js";
 import { call, parse } from "./internal/bindings.js";
 import {
   DEFAULT_PICKS,

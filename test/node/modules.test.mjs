@@ -60,6 +60,22 @@ test("importing the root entries in Node reads and compiles the core module only
   assert.deepEqual(record.fetched, []);
 });
 
+test("the vote library and the keystore each load the core module in Node when they are imported alone", () => {
+  for (const [file, call, expected] of [
+    ["vote.js", `entry.split(["alder", "birch"]).map((share) => share.basisPoints).join(" ")`, "5000 5000"],
+    ["keystore.js", `entry.isWeakerThan(entry.PRESETS.mobile, entry.PRESETS.desktop)`, "true"],
+  ]) {
+    const { record, output } = run(`
+      const entry = await import(${JSON.stringify(href("node", file))});
+      console.log(${call});
+    `);
+    assert.equal(output, expected, file);
+    assert.deepEqual(packageModules(record), [CORE_BYTES], file);
+    assert.deepEqual(record.read, ["iceroot_sdk_bg.wasm"], file);
+    assert.deepEqual(record.fetched, [], file);
+  }
+});
+
 test("importing the id entry in Node reads and compiles the ID module only, and works alone", () => {
   const { record, output } = run(`
     const id = await import(${JSON.stringify(href("node", "id.js"))});

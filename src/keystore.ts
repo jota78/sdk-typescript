@@ -24,6 +24,8 @@
  */
 
 import { InvalidArgument } from "./errors.js";
+// Loads the core module in Node when this entry is imported alone.
+import "./init.js";
 import { call, parse } from "./internal/bindings.js";
 import { isBytes, memoryLimit, paramsWire } from "./internal/keystore-args.js";
 
