@@ -264,3 +264,40 @@ test("the Tauri quickstart sender keeps maybeSent outcomes for retry, stays open
     globalThis.__TAURI_INTERNALS__ = saved;
   }
 });
+
+test("the Tauri quickstart sender takes a clear refusal after a press that only failed the relay check", async () => {
+  const { createTransferSender } = await loadSender();
+  const saved = globalThis.__TAURI_INTERNALS__;
+  try {
+    for (const refusal of [
+      { code: "NotSent", message: "the relay did not take the transaction: it was not sent", details: { reason: "fee_below_floor", refusal: "fee_below_floor" } },
+      { code: "RateLimited", message: "rate limited by the node", details: {} },
+      { code: "Node", message: "the node answered with error 4000", details: { status: 503, code: 4000, message: "node_syncing", retriable: true } },
+    ]) {
+      // The plugin asks the relay who it is before it sends. When only that fails, nothing was
+      // sent, and neither this error nor the refusal after it has maybeSent.
+      const answers = [{ code: "NodeUnavailable", message: "the relay did not answer", details: {} }, refusal];
+      const released = [];
+      globalThis.__TAURI_INTERNALS__ = {
+        async invoke(command, args) {
+          const name = command.replace(/^plugin:iceroot\|/, "");
+          if (name === "id_draft_sign") return { signed: 80, id: "44".repeat(32), summary: "{}" };
+          if (name === "id_signed_submit") throw answers.shift();
+          if (name === "id_signed_release") {
+            released.push(args.signed);
+            return undefined;
+          }
+          throw new Error(`unexpected command: ${name}`);
+        },
+      };
+      const sender = createTransferSender();
+      assert.equal((await sender.confirm(50)).kind, "unknown");
+      const later = await sender.confirm(50);
+      assert.equal(later.kind, "not-sent", refusal.code);
+      assert.equal(sender.isOpen(), false, `${refusal.code} leaves the sender free`);
+      assert.deepEqual(released, [80], `${refusal.code} releases the unsent handle`);
+    }
+  } finally {
+    globalThis.__TAURI_INTERNALS__ = saved;
+  }
+});

@@ -24,7 +24,9 @@ Register `tauri-plugin-iceroot` in `src-tauri/src/lib.rs` (granting `iceroot:def
 
 ## 2. Draft, sign and submit natively with `IdWallet`
 
-`IdWallet` keeps ML-DSA-65 keys, drafts and signed transactions in Rust behind opaque numbers, and needs neither WebAssembly nor `'wasm-unsafe-eval'`. Open a checked link (`IdWallet.linkOpen`), unlock or derive a key (`IdWallet.keyUnlock` / `IdWallet.keyFromPhrase`), draft a transaction (`IdWallet.draftTransfer`), show the draft's `preview` to the holder, then sign once and submit:
+`IdWallet` keeps ML-DSA-65 keys, drafts and signed transactions in Rust behind opaque numbers, and needs neither WebAssembly nor `'wasm-unsafe-eval'`. Open a checked link (`IdWallet.linkOpen`), unlock or derive a key (`IdWallet.keyUnlock` / `IdWallet.keyFromPhrase`), draft a transaction (`IdWallet.draftTransfer`), show the draft's `preview` to the holder, then sign once and submit.
+
+The code below needs the plugin of sdk-rust commit `2bc6a610` or later: once a send may have reached the node, that plugin marks every later error for the held transaction with `details.maybeSent: true`. An older plugin answers `NotSent` for a refusal after a lost answer.
 
 <!-- sample: verified 0.1.0 -->
 ```ts
@@ -59,8 +61,10 @@ function notTaken(error: unknown): boolean {
  * `IdWallet.submit` resolves with `{ id, broadcast }` when the node admitted the transaction or
  * already has it (`already_in_pool` or `already_confirmed` naming this transaction, where
  * `broadcast` is `false`), and spends the signed handle. After an unclear answer, this keeps the
- * held handle so the next press resends only the same transfer. A real wallet also records `id`
- * before sending, because locking the wallet or closing the window drops held handles.
+ * held handle so the next press resends only the same transfer. The plugin remembers whether an
+ * earlier send of it may have arrived, so a later refusal without `maybeSent` is clear: the press
+ * before it only failed the plugin's check of the relay, and nothing was sent. A real wallet also
+ * records `id` before sending, because locking the wallet or closing the window drops held handles.
  */
 export function createTransferSender() {
   let held: IdWalletSigned | null = null;
@@ -112,7 +116,7 @@ export function createTransferSender() {
           await releaseHeld();
           return { kind: "check-activity", id, message: CHECK_ACTIVITY };
         }
-        const unknown = again || (asked && !notTaken(error));
+        const unknown = asked && !notTaken(error);
         open = unknown;
         if (unknown) {
           return { kind: "unknown", id: held?.id ?? "", message: UNKNOWN };
