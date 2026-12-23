@@ -29,7 +29,7 @@ The package is pre-release and speaks the IceRoot network's own chain: the one p
 | Vote selection library (Diversity, Reliability, Maximum Rewards, Support Newcomers), `check`, manual votes | Yes |
 | Keystore format: a recovery phrase encrypted under a password | Yes, in WebAssembly and natively in the Tauri plugin |
 | Ownership proofs of Solar addresses (version 1, the Legacy Signer's format) | Yes, in the separate package `@iceroot-network/sdk-legacy`, with a WebAssembly module of its own, pinned to the last classical release of Heartwood Core |
-| Tauri apps on the native plugin (`@iceroot-network/sdk/tauri`): the recovery phrase, the keystore, and the vote library in Rust (the legacy proofs: `@iceroot-network/sdk-legacy/tauri`) | Yes; the chain's own formats are not in the plugin yet |
+| Tauri apps on the native plugin (`@iceroot-network/sdk/tauri`): the recovery phrase, the keystore, the vote library, and the chain's keys and transactions (`IdWallet`) in Rust (the legacy proofs: `@iceroot-network/sdk-legacy/tauri`) | Yes |
 
 See [Development](development.md) for build, test and release instructions.
 

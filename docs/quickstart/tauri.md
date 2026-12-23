@@ -6,7 +6,7 @@ Tauri apps can use the SDK in two ways. The native plugin, `tauri-plugin-iceroot
 |---|---|---|
 | Import | `@iceroot-network/sdk/tauri`, `/tauri/keystore`, `/tauri/vote` | `@iceroot-network/sdk`, `@iceroot-network/sdk/id` |
 | Recovery phrase, keystore, vote library | Rust, in the plugin; the page holds opaque handles | WebAssembly inside the webview |
-| Keys and transactions of the chain | not available yet | WebAssembly inside the webview |
+| Keys and transactions of the chain | Rust, in the plugin (`IdWallet`); the page holds opaque handles | WebAssembly inside the webview |
 | Node requests | The webview's `fetch`, or Tauri's HTTP plugin from Rust | the same |
 | CSP change | None for the plugin | `'wasm-unsafe-eval'` for the module |
 
@@ -55,7 +55,7 @@ Everything else is the same as in a browser: the [Vite and React quickstart](vit
 }
 ```
 
-macOS 11 and iOS 15 may predate `'wasm-unsafe-eval'`; on those systems the WebAssembly path needs the plugin's native calls, which the chain's formats do not have yet. Check the platforms you target before relying on it.
+macOS 11 and iOS 15 may predate `'wasm-unsafe-eval'`; on those systems use the plugin's native calls instead of the WebAssembly path, `IdWallet` for the chain's keys and transactions. Check the platforms you target before relying on it.
 
 ## 4. Keep the phrase in the plugin
 
