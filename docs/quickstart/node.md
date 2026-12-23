@@ -71,7 +71,7 @@ async function send(from, to, amount, memo) {
       error instanceof IceRootError &&
       (error.code === "RateLimited" ||
         (error.code === "Node" && typeof error.details.status === "number" && error.details.status >= 400 && error.details.status < 500));
-    if (!clear) console.error(`Outcome unknown for ${draft.id}: the node may have received it. Resend the same signed transaction.`);
+    if (!clear) console.error(`Outcome unknown for ${draft.id}: the node may have received it. Resend these signed bytes, do not run this script again: ${transaction.hex}`);
     throw error;
   }
   const accepted = answer.accepted.some((entry) => entry.hash === draft.id);
@@ -84,7 +84,7 @@ async function send(from, to, amount, memo) {
     if (invalid && refusal !== "already_in_pool" && refusal !== "already_confirmed" && (!invalid.transaction_identifier || invalid.transaction_identifier.hash === draft.id)) {
       throw new Error(`Refused: ${JSON.stringify(invalid.error)}`);
     }
-    throw new Error(`Outcome unknown for ${draft.id}: the node may have received it; resend the same signed transaction or check the account`);
+    throw new Error(`Outcome unknown for ${draft.id}: the node may have received it; check the account or resend these signed bytes, do not run this script again: ${transaction.hex}`);
   }
   for (;;) {                                              // in a block when the confirmed nonce has passed
     const now = await relay.request("accountDetails", { address });

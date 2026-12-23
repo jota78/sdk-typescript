@@ -153,6 +153,7 @@ test("the Node quickstart treats ambiguous verdicts and server errors as unknown
   );
   assert.equal(missingId.ok, false);
   assert.match(missingId.error.message, /unknown/i);
+  assert.ok(missingId.error.message.endsWith(`: ${missingId.submissions[0].hex}`), "it shows the signed bytes to send again");
   assert.doesNotMatch(missingId.error.message, /^Refused:/);
 
   const wrongHash = await runQuickstart(() =>
@@ -170,6 +171,7 @@ test("the Node quickstart treats ambiguous verdicts and server errors as unknown
     serverError.errors.some((line) => /unknown/i.test(line)),
     `expected unknown-outcome warning in stderr, got: ${JSON.stringify(serverError.errors)}`,
   );
+  assert.ok(serverError.errors.some((line) => line.endsWith(`: ${serverError.submissions[0].hex}`)), "it shows the signed bytes to send again");
 
   const clientError = await runQuickstart(() =>
     json({ code: 1000, message: "invalid_request", retriable: false }, 400),

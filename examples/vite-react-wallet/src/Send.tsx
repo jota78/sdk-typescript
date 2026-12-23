@@ -28,22 +28,28 @@ function submitOutcome(answer: IdSubmitAnswer, id: string): "sent" | "refused" |
   return hash === undefined || hash === id ? "refused" : "unknown";
 }
 
-export function Send({ session, keyOf }: { session: Session; keyOf: IdKey }) {
+/** A signed transfer the node may have: its confirmed draft and the signed bytes. */
+export interface OpenTransfer {
+  readonly draft: IdDraft;
+  readonly hex: string;
+}
+
+export function Send({ session, keyOf, openTransfers }: { session: Session; keyOf: IdKey; openTransfers: Map<string, OpenTransfer> }) {
+  const { relay, chain } = session;
+  const address = keyOf.address(chain.hrp);
+  const kept = openTransfers.get(address) ?? null;
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
-  const [draft, setDraft] = useState<IdDraft | null>(null);
-  const [state, setState] = useState("");
+  const [draft, setDraft] = useState<IdDraft | null>(kept?.draft ?? null);
+  const [state, setState] = useState(kept === null ? "" : UNKNOWN);
   // From the first press until a clear answer: the node may have the transfer, so only the same one can be sent.
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(kept !== null);
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   // A real wallet stores the signed transaction durably before sending so closing or reloading cannot lose it.
-  const signedRef = useRef<{ readonly id: string; readonly hex: string } | null>(null);
+  const signedRef = useRef(kept);
   const latest = useRef(0);
-
-  const { relay, chain } = session;
-  const address = keyOf.address(chain.hrp);
 
   // Any edit after Review discards the held draft: what is on screen is then what was typed, and
   // the confirmation below is always of a draft built from exactly these fields.
@@ -75,6 +81,11 @@ export function Send({ session, keyOf }: { session: Session; keyOf: IdKey }) {
     }
   }
 
+  // After a clear answer the transfer is not open any more. A late answer never drops a newer one.
+  function settle() {
+    if (openTransfers.get(address) === signedRef.current) openTransfers.delete(address);
+  }
+
   // Sign once and submit. A second press while the node answers does nothing, and an unclear outcome keeps the signed bytes for retry.
   async function confirm() {
     if (draft === null || sendingRef.current) return;
@@ -84,22 +95,25 @@ export function Send({ session, keyOf }: { session: Session; keyOf: IdKey }) {
     const again = open;
     let asked = false;
     try {
-      const tx = signedRef.current ?? { id: draft.id, hex: draft.sign(keyOf).hex };
+      const tx = signedRef.current ?? { draft, hex: draft.sign(keyOf).hex };
       signedRef.current = tx;
+      openTransfers.set(address, tx);
       asked = true;
       setOpen(true);
       const answer = await relay.request("submit", { transactions: [tx.hex] });
-      const outcome = submitOutcome(answer, tx.id);
+      const outcome = submitOutcome(answer, draft.id);
       if (outcome === "unknown") {
         setState(UNKNOWN);
         return;
       }
-      setState(outcome === "sent" ? `Sent: ${tx.id}` : again ? REFUSED_LATER : "The node refused the transfer.");
+      settle();
+      setState(outcome === "sent" ? `Sent: ${draft.id}` : again ? REFUSED_LATER : "The node refused the transfer.");
       setOpen(false);
       setDraft(null);
       signedRef.current = null;
     } catch (error) {
       const unknown = again || (asked && !notTaken(error));
+      if (!unknown) settle();
       setOpen(unknown);
       setState(unknown ? UNKNOWN : error instanceof Error ? error.message : "The transfer could not be sent.");
     } finally {

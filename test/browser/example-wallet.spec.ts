@@ -110,7 +110,11 @@ test.beforeEach(() => {
 
 async function open(page: Page): Promise<void> {
   await page.goto(wallet.url + "/index.html");
-  await page.getByLabel("Recovery phrase").fill(PHRASE);
+  await unlock(page, PHRASE);
+}
+
+async function unlock(page: Page, phrase: string): Promise<void> {
+  await page.getByLabel("Recovery phrase").fill(phrase);
   await page.getByRole("button", { name: "Open" }).click();
   await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
 }
@@ -218,6 +222,45 @@ for (const { name, first } of [
     });
   }
 }
+
+test("Lock keeps a transfer without a clear answer for the account that signed it", async ({ page }) => {
+  held.hook = async (path, body, answer) => {
+    if (path !== "/transaction/submit") return answer();
+    if (held.submissions.length === 1) return { status: 503, text: JSON.stringify({ code: 6001, message: "unavailable", retriable: true }) };
+    const reply = model.refusal(0, id.IdTransaction.decode(body.transactions[0].signed_transaction).id, "already_in_pool");
+    return { status: reply.status, text: JSON.stringify(reply.body) };
+  };
+  await open(page);
+  await prepareReview(page, "1");
+  const press = page.getByRole("button", { name: "Sign and send" });
+  await press.click();
+  await expect(page.getByRole("status")).toContainText("may have received the transfer");
+
+  // Another account sees nothing of it.
+  await page.getByRole("button", { name: "Lock" }).click();
+  await unlock(page, `${"abandon ".repeat(23)}art`);
+  await expect(page.getByLabel("Amount (ROOT)")).toBeEnabled();
+  await expect(press).toHaveCount(0);
+
+  // The same account can only send the same signed transfer again.
+  await page.getByRole("button", { name: "Lock" }).click();
+  await unlock(page, PHRASE);
+  await expect(page.getByRole("status")).toContainText("may have received the transfer");
+  await expect(page.locator(".notice", { hasText: "Sign and send" })).toContainText(`Send 1 ROOT to ${addressOf(1)}`);
+  await expect(page.getByLabel("Amount (ROOT)")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Review" })).toBeDisabled();
+  await press.click();
+  await expect(page.getByRole("status")).toContainText("Sent:");
+  await expect(page.getByLabel("Amount (ROOT)")).toBeEnabled();
+  expect(submittedHex()).toHaveLength(2);
+  expect(submittedHex()[1]).toBe(submittedHex()[0]);
+
+  // After the clear answer the transfer is not offered again.
+  await page.getByRole("button", { name: "Lock" }).click();
+  await unlock(page, PHRASE);
+  await expect(page.getByLabel("Amount (ROOT)")).toBeEnabled();
+  await expect(press).toHaveCount(0);
+});
 
 test("an ambiguous submit verdict or a rate limit after an unclear answer stays open", async ({ page }) => {
   held.hook = async (path, body, answer) => {

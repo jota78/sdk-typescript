@@ -83,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Keep the checked relay (`checked`) and the client for the life of the process, and share them with your handlers. A rate limit is waited for once; a second one is `RateLimited` with the wait the node asked for.
+Keep the checked relay (`checked`) and the client for the life of the process, and share them with your handlers. This reads the active validators only; for the list that `iceroot_sdk_id::vote::vote_snapshot_with_relay` takes, read every page with no status filter (`&[]`), resigned validators included. A rate limit is waited for once; a second one is `RateLimited` with the wait the node asked for.
 
 ## 3. Check a wallet's sign-in
 

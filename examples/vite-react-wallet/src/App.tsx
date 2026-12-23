@@ -4,13 +4,15 @@ import { Mnemonic } from "@iceroot-network/sdk";
 import { IdKey } from "@iceroot-network/sdk/id";
 import type { Session } from "./chain";
 import { Overview } from "./Overview";
-import { Send } from "./Send";
+import { Send, type OpenTransfer } from "./Send";
 import { SignIn } from "./SignIn";
 
 export function App({ session }: { session: Session }) {
   const [key, setKey] = useState<IdKey | null>(null);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState("");
+  // The transfers without a clear answer, by sender. They hold no key, so Lock keeps them: the account can only send the same one again.
+  const [openTransfers] = useState(() => new Map<string, OpenTransfer>());
 
   function open(phrase: string) {
     const check = Mnemonic.check(phrase);
@@ -60,7 +62,7 @@ export function App({ session }: { session: Session }) {
       <h1>IceRoot example wallet</h1>
       {storage}
       <Overview session={session} address={key.address(session.chain.hrp)} />
-      <Send session={session} keyOf={key} />
+      <Send session={session} keyOf={key} openTransfers={openTransfers} />
       <SignIn session={session} keyOf={key} />
       <button onClick={lock}>Lock</button>
     </main>
