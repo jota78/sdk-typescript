@@ -61,9 +61,12 @@ async function send(from, to, amount, memo) {
   const draft = IdBuilder.create(chain, fees, address, nonce, { memo }).transfer([{ address: to, amount }]);
   console.log(`Review: ${Root.format(amount)} ROOT to ${to}, fee ${Root.format(draft.summary.fee)} ROOT`);
   const transaction = draft.sign(from);
+  // When this call throws, the node may have the transfer all the same: send `transaction.hex` again, not a new transfer.
   const answer = await relay.request("submit", { transactions: [transaction.hex] });
-  if (!answer.accepted.some((entry) => entry.hash === draft.id)) {
-    throw new Error(`Refused: ${JSON.stringify(answer.invalid[0]?.error)}`);
+  const refusal = answer.invalid[0]?.error.details?.refusal;
+  const there = refusal === "already_in_pool" || refusal === "already_confirmed";   // it was sent before
+  if (!there && !answer.accepted.some((entry) => entry.hash === draft.id)) {
+    throw new Error(`Refused: ${JSON.stringify(answer.invalid[0]?.error ?? answer.excess[0])}`);
   }
   for (;;) {                                              // in a block when the confirmed nonce has passed
     const now = await relay.request("accountDetails", { address });

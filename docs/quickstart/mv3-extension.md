@@ -208,9 +208,15 @@ Replace `https://api-devnet.iceroot.com` with your devnet's origin; the relay mu
   const network = { name: live.network, chainId: Number(live.chain_id), hrp: live.hrp, genesisHash: live.genesis_hash, epoch: live.epoch, token: live.token, slip44: 1 };
   const chain = Id.IdChain.load(profile, network);
   let prepared = null;
+  let open = false;   // from the press until a clear answer: the node may have the transfer, so only the same one can be sent
+  // Whether the node said that it did not take a submission: a rate limit, or an error below HTTP 500.
+  const notTaken = (error) => error.code === "RateLimited" || (error.code === "Node" && Number(error.details.status) < 500);
 
   $("send").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (open) return;
+    prepared = null;
+    $("confirm").hidden = true;
     try {
       const phrase = $("phrase").value;
       const key = Id.IdKey.fromPhrase(phrase, chain.profile);   // only to find the sender's address; released at once
@@ -219,6 +225,7 @@ Replace `https://api-devnet.iceroot.com` with your devnet's origin; the relay mu
       const outputs = [{ address: $("to").value.trim(), amount: Id.Root.parse($("amount").value) }];
       const details = await relay.request("accountDetails", { address: sender });
       const feeValues = Id.FeeSchedule.fromNextBlockFees(await relay.request("networkFees", {}));
+      if (open) return;   // an earlier Review was confirmed while the relay answered
       const nonce = BigInt(details.mempool_nonce) + 1n;
       const draft = Id.IdBuilder.create(chain, feeValues, sender, nonce, { memo: "" }).transfer(outputs);
       prepared = {
@@ -236,15 +243,29 @@ Replace `https://api-devnet.iceroot.com` with your devnet's origin; the relay mu
   });
 
   $("confirm").addEventListener("click", async () => {
+    $("confirm").disabled = true;
+    const again = open;
+    let asked = false;
+    open = true;
     try {
       const signed = await sandbox("sign", prepared);
+      asked = true;
       const answer = await relay.request("submit", { transactions: [signed.hex] });
-      $("status").textContent = answer.accepted.some((entry) => entry.hash === signed.id) ? `Sent: ${signed.id}` : "The node refused the transfer.";
+      const refusal = answer.invalid[0]?.error.details?.refusal;
+      if (answer.accepted.some((entry) => entry.hash === signed.id) || refusal === "already_in_pool" || refusal === "already_confirmed") {
+        $("status").textContent = `Sent: ${signed.id}`;   // or an earlier send of the same transfer got there
+      } else {
+        $("status").textContent = again ? "The node refuses the transfer now, but it may have received it before. Look at the account's activity before you send again." : "The node refused the transfer.";
+      }
+      open = false;
     } catch (error) {
-      $("status").textContent = `The transfer could not be sent: ${error.message}`;
+      const lost = asked && !notTaken(error);
+      open = again || lost;
+      $("status").textContent = lost ? "No clear answer: the node may have received the transfer. Press again to send the same one. It is applied only once." : `The transfer could not be sent: ${error.message}`;
     } finally {
-      prepared = null;
-      $("confirm").hidden = true;
+      if (!open) prepared = null;
+      $("confirm").hidden = !open;
+      $("confirm").disabled = false;
     }
   });
 })();

@@ -1,9 +1,10 @@
 // The example wallet (examples/vite-react-wallet) as built, run in Chromium against a model of the
 // chain's node API (test/e2e/model-chain.mjs) that is served next to it, under the page policy the
 // build sets. The wallet's own components and the SDK's own build run; only the chain is a model.
-// The four behaviours here were wrong once: a confirmation that could show other fields than the
+// The behaviours here were wrong once: a confirmation that could show other fields than the
 // draft it signs, a late balance answer replacing a newer one, blocked site storage reported as a
-// network outage, and a sign-in whose website origin came from a text box.
+// network outage, a sign-in whose website origin came from a text box, and a send whose answer got
+// lost, which could be made a second time as a new transfer.
 
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
@@ -148,6 +149,107 @@ test("the confirmation shows the draft that will be signed, and an edit after Re
   expect(shown).toContain(second);
   expect(shown).toContain("second memo");
   expect(shown).toContain("Send 11 ROOT");
+});
+
+/** Fills the form in and asks for the confirmation. */
+async function review(page: Page, amount: string): Promise<void> {
+  await page.getByLabel("To", { exact: true }).fill(addressOf(1));
+  await page.getByLabel("Amount (ROOT)").fill(amount);
+  await page.getByRole("button", { name: "Review" }).click();
+  await expect(page.locator(".notice", { hasText: "Sign and send" })).toContainText(`Send ${amount} ROOT`);
+}
+
+/** The ids of what was sent; a signature is new each time, the id is of the transfer. */
+const sentIds = (): string[] => held.submissions.map((body) => id.IdTransaction.decode(body.transactions[0]!.signed_transaction).id);
+
+test("a second press while the node answers sends nothing more", async ({ page }) => {
+  let release = (): void => {};
+  held.hook = async (path, _body, answer) => {
+    if (path === "/transaction/submit") await new Promise<void>((resolve) => (release = resolve));
+    return answer();
+  };
+  await open(page);
+  await review(page, "1");
+  await page.getByRole("button", { name: "Sign and send" }).dblclick();
+  await expect.poll(() => held.submissions.length).toBe(1);
+  // Until the answer is there, no other transfer can be prepared either.
+  await expect(page.getByLabel("Amount (ROOT)")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Review" })).toBeDisabled();
+  await page.waitForTimeout(300);
+  release();
+  await expect(page.getByRole("status")).toContainText("Sent:");
+  expect(held.submissions).toHaveLength(1);
+  await expect(page.getByLabel("Amount (ROOT)")).toBeEnabled();
+});
+
+for (const { name, first } of [
+  { name: "a server error of the node", first: { status: 503, text: JSON.stringify({ code: 6001, message: "unavailable", retriable: true }) } },
+  { name: "a page of a proxy", first: { status: 502, text: "<html>Bad Gateway</html>" } },
+]) {
+  for (const { then, refusal, says } of [
+    { then: "the transfer is there", refusal: "already_in_pool", says: "Sent:" },
+    { then: "the transfer is in a block", refusal: "already_confirmed", says: "Sent:" },
+    { then: "the node refuses it", refusal: "bad_nonce", says: "it may have received it before" },
+  ]) {
+    test(`${name} is no refusal: the same transfer is sent again, then ${then}`, async ({ page }) => {
+      held.hook = async (path, body, answer) => {
+        if (path !== "/transaction/submit") return answer();
+        if (held.submissions.length === 1) return first;
+        const hash = id.IdTransaction.decode(body.transactions[0].signed_transaction).id;
+        const again = model.refusal(0, hash, refusal);
+        return { status: again.status, text: JSON.stringify(again.body) };
+      };
+      await open(page);
+      await review(page, "1");
+      const press = page.getByRole("button", { name: "Sign and send" });
+      await press.click();
+      await expect(page.getByRole("status")).toContainText("may have received the transfer");
+      await expect(page.getByRole("button", { name: "Review" })).toBeDisabled();
+      await expect(page.getByLabel("To", { exact: true })).toBeDisabled();
+      await press.click();
+      await expect(page.getByRole("status")).toContainText(says);
+      await expect(press).toHaveCount(0);
+      expect(sentIds()).toHaveLength(2);
+      expect(sentIds()[1]).toBe(sentIds()[0]);
+    });
+  }
+}
+
+test("a refusal leaves the form free", async ({ page }) => {
+  held.hook = async (path, body, answer) => {
+    if (path !== "/transaction/submit") return answer();
+    if (held.submissions.length === 1) return { status: 400, text: JSON.stringify({ code: 1000, message: "invalid_request", retriable: false }) };
+    const refused = model.refusal(0, id.IdTransaction.decode(body.transactions[0].signed_transaction).id, "fee_too_low");
+    return { status: refused.status, text: JSON.stringify(refused.body) };
+  };
+  await open(page);
+  await review(page, "1");
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await expect(page.getByRole("status")).not.toContainText("may have received");
+  await expect(page.getByLabel("Amount (ROOT)")).toBeEnabled();
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await expect(page.getByRole("status")).toHaveText("The node refused the transfer.");
+  await expect(page.getByLabel("Amount (ROOT)")).toBeEnabled();
+});
+
+test("an edit while the confirmation is prepared discards it", async ({ page }) => {
+  let release = (): void => {};
+  held.hook = async (path, _body, answer) => {
+    const real = await answer();
+    if (path === "/network/fees") await new Promise<void>((resolve) => (release = resolve));
+    return real;
+  };
+  await open(page);
+  await page.getByLabel("To", { exact: true }).fill(addressOf(1));
+  await page.getByLabel("Amount (ROOT)").fill("5");
+  const asked = page.waitForRequest((request) => request.url().endsWith("/network/fees"));
+  await page.getByRole("button", { name: "Review" }).click();
+  await asked;
+  await page.getByLabel("Amount (ROOT)").fill("11");
+  await page.waitForTimeout(200);
+  release();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: "Sign and send" })).toHaveCount(0);
 });
 
 test("a balance answer that arrives late does not replace a newer one", async ({ page }) => {
