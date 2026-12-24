@@ -60,6 +60,9 @@ function notTaken(error: unknown): boolean {
  * `broadcast` is `false`), and spends the signed handle. After an unclear answer, this keeps the
  * held handle so the next press resends only the same transfer. A real wallet also records `id`
  * before sending, because locking the wallet or closing the window drops held handles.
+ *
+ * After `not-sent` and `check-activity` the draft is spent, because the plugin gives a draft up when
+ * it signs it: make a new draft and show it to the holder before the next press.
  */
 export function createTransferSender() {
   let held: IdWalletSigned | null = null;

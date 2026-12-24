@@ -58,10 +58,11 @@ function saveOpen(slot: string, hex: string): void {
   }
 }
 
-function clearOpen(slot: string): void {
-  openInMemory.delete(slot);
+function clearOpen(slot: string, hex?: string): void {
+  if (hex === undefined || openInMemory.get(slot) === hex) openInMemory.delete(slot);
   try {
-    localStorage.removeItem(slot);
+    // Another page of this wallet may have saved its own open transfer since: only this one is settled.
+    if (hex === undefined || localStorage.getItem(slot) === hex) localStorage.removeItem(slot);
   } catch {
     // Nothing to remove when site storage is blocked.
   }
@@ -131,12 +132,12 @@ function startSubmit(session: Session, slot: string, tx: HeldTransfer, again: bo
       (answer): SettledSubmit => {
         const outcome = submitOutcome(answer, tx.id);
         if (outcome === "unknown") return { kind: "unknown" };
-        if (slotAttempt.get(slot) === attempt) clearOpen(slot);
+        if (slotAttempt.get(slot) === attempt) clearOpen(slot, tx.hex);
         return outcome === "sent" ? { kind: "sent", id: tx.id } : { kind: "refused", again };
       },
       (error: unknown): SettledSubmit => {
         const unknown = again || !notTaken(error);
-        if (!unknown && slotAttempt.get(slot) === attempt) clearOpen(slot);
+        if (!unknown && slotAttempt.get(slot) === attempt) clearOpen(slot, tx.hex);
         return unknown
           ? { kind: "unknown" }
           : { kind: "not-taken", message: error instanceof Error ? error.message : "The transfer could not be sent." };
@@ -260,9 +261,25 @@ export function Send({ session, keyOf }: { session: Session; keyOf: IdKey }) {
     setState("");
   }
 
+  /** Shows a transfer without a clear answer that another page of this wallet left since this one was opened. */
+  function showOpen(): boolean {
+    const saved = loadOpen(slot, session, address);
+    if (saved === null) return false;
+    const fields = fieldsOf(saved);
+    setTo(fields.to);
+    setAmount(fields.amount);
+    setMemo(fields.memo);
+    setDraft(null);
+    setHeld(saved);
+    signedRef.current = saved;
+    setOpen(true);
+    setState(UNKNOWN);
+    return true;
+  }
+
   // Build: the nonce and the fee floor come from the node, and nothing is signed yet.
   async function review() {
-    if (sendingRef.current || open) return;
+    if (sendingRef.current || open || showOpen()) return;
     const mine = ++latest.current;
     setDraft(null);
     setHeld(null);
@@ -287,6 +304,7 @@ export function Send({ session, keyOf }: { session: Session; keyOf: IdKey }) {
   async function confirm() {
     const current = held ?? signedRef.current;
     if (sendingRef.current || (current === null && draft === null)) return;
+    if (!open && showOpen()) return;
     sendingRef.current = true;
     setSending(true);
     latest.current += 1;

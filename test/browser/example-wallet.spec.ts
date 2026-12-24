@@ -386,6 +386,67 @@ test("Lock, reload and unlock keep an open transfer without storing secrets, iso
   await expect(page.getByRole("status")).toHaveCount(0);
 });
 
+test("a tab that was open before finds the open transfer of another tab, and its own answer does not delete it", async ({ context, page }) => {
+  const recipient = addressOf(1);
+  let submitted = 0;
+  let limited = false;
+  held.hook = async (path, body, answer) => {
+    if (path !== "/transaction/submit") return answer();
+    submitted += 1;
+    if (submitted === 1) {
+      // The node admits the first transfer, then the reply is lost (503).
+      await answer();
+      return { status: 503, text: JSON.stringify({ code: 6001, message: "unavailable", retriable: true }) };
+    }
+    if (limited) return { status: 429, text: JSON.stringify({ code: 7000, message: "rate_limited", retriable: true }) };
+    const hash = id.IdTransaction.decode(body.transactions[0].signed_transaction).id;
+    const already = model.refusal(0, hash, "already_in_pool");
+    return { status: already.status, text: JSON.stringify(already.body) };
+  };
+  const review = async (tab: Page, amount: string): Promise<void> => {
+    await tab.getByLabel("To", { exact: true }).fill(recipient);
+    await tab.getByLabel("Amount (ROOT)").fill(amount);
+    await tab.getByRole("button", { name: "Review" }).click();
+  };
+
+  // Three tabs are open before the payment; the third has a draft of its own on screen.
+  const second = await context.newPage();
+  const third = await context.newPage();
+  await open(page);
+  await open(second);
+  await open(third);
+  await review(third, "7");
+  await expect(third.locator(".notice", { hasText: "Sign and send" })).toContainText(`Send 7 ROOT to ${recipient}`);
+  await review(page, "5");
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await expect(page.getByRole("status")).toContainText("may have received the transfer");
+
+  // Review in the second tab shows the open transfer instead of building a new one.
+  await review(second, "5");
+  await expect(second.getByRole("status")).toContainText("may have received the transfer");
+  await expect(second.getByLabel("Amount (ROOT)")).toBeDisabled();
+  // The third tab does not sign its draft: its first press shows the open transfer too.
+  await third.getByRole("button", { name: "Sign and send" }).click();
+  await expect(third.locator(".notice", { hasText: "Sign and send" })).toContainText(`Send 5 ROOT to ${recipient}`);
+  expect(submittedHex()).toHaveLength(1);
+
+  // A rate limit in the second tab settles nothing: the record stays.
+  limited = true;
+  await second.getByRole("button", { name: "Sign and send" }).click();
+  await expect.poll(() => submittedHex().length).toBeGreaterThan(1);
+  await expect(second.getByRole("button", { name: "Sign and send" })).toBeEnabled({ timeout: 30_000 });
+  await expect(second.getByRole("status")).toContainText("may have received the transfer");
+  const records = () => second.evaluate(() => Object.keys(localStorage).filter((key) => key !== "iceroot.devnet.pin").length);
+  expect(await records()).toBe(1);
+
+  // Pressed again, it is the same signed transaction, and then it is settled for every tab.
+  limited = false;
+  await second.getByRole("button", { name: "Sign and send" }).click();
+  await expect(second.getByRole("status")).toContainText("Sent:");
+  expect(await records()).toBe(0);
+  expect(new Set(submittedHex()).size).toBe(1);
+});
+
 test("Lock while a send is waiting keeps the in-flight transfer and clears it after a later refusal", async ({ page }) => {
   let release = (): void => {};
   let submitted = 0;
