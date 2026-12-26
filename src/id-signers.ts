@@ -4,9 +4,10 @@
  * An account is not always signed by the key its address came from. After a key rotation the
  * account key is another key; with a second key every transaction needs both keys; a multisig
  * account needs a threshold of its members. The node's `accountDetails` answer says which keys the
- * account has (their ids, in the member numbering); {@link planSigners} matches them with the keys
- * a wallet holds and answers the sender and the (member, key) pairs that sign, or refuses with
- * `BuildRefused` (problem `missing-signers`) when the keys held are not enough. A transaction
+ * account has (their ids, in the member numbering); {@link planSigners} refuses a record that is
+ * malformed or names a member number or a key more than once (`InvalidArgument`), matches it with
+ * the keys a wallet holds and answers the sender and the (member, key) pairs that sign, or refuses
+ * with `BuildRefused` (problem `missing-signers`) when the keys held are not enough. A transaction
  * built with the plan is never one the node would refuse as `witness_members`, and a transaction
  * of a rotated account has the account's address as its sender, not the address of the key that
  * signs.
@@ -120,8 +121,13 @@ export function planSigners(details: IdAccountDetails | string, hrp: Hrp, keys: 
       break;
     }
     case "key_and_second": {
-      const account = held(need(authentication.key_id, "key_id"));
-      const second = held(need(authentication.second_key_id, "second_key_id"));
+      const accountId = need(authentication.key_id, "key_id");
+      const secondId = need(authentication.second_key_id, "second_key_id");
+      if (accountId.toLowerCase() === secondId.toLowerCase()) {
+        throw new InvalidArgument("the account key and the second key are the same key");
+      }
+      const account = held(accountId);
+      const second = held(secondId);
       if (account === undefined || second === undefined) {
         throw missing("the account key and the second key", state);
       }
@@ -141,6 +147,8 @@ export function planSigners(details: IdAccountDetails | string, hrp: Hrp, keys: 
         throw new InvalidArgument("the authentication has no members");
       }
       const found = new Map<number, IdKey>();
+      const seenMembers = new Set<number>();
+      const seenIds = new Set<string>();
       for (const entry of members) {
         if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
           throw new InvalidArgument("a member has no number");
@@ -154,8 +162,16 @@ export function planSigners(details: IdAccountDetails | string, hrp: Hrp, keys: 
         if (typeof keyId !== "string") {
           throw new InvalidArgument("a member has no key id");
         }
+        if (seenMembers.has(member)) {
+          throw new InvalidArgument("a member number appears twice");
+        }
+        seenMembers.add(member);
+        if (seenIds.has(keyId.toLowerCase())) {
+          throw new InvalidArgument("a member key id appears twice");
+        }
+        seenIds.add(keyId.toLowerCase());
         const key = held(keyId);
-        if (key !== undefined && !found.has(member)) {
+        if (key !== undefined) {
           found.set(member, key);
         }
       }

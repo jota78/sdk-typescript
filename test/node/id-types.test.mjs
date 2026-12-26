@@ -261,6 +261,32 @@ test("planSigners finds the keys that sign for each state of an account", () => 
   assert.throws(() => id.planSigners({ address: B }, HRP, []), (error) => error.code === "InvalidArgument");
 });
 
+test("planSigners refuses a record that names a member number or a key twice", () => {
+  const multisig = accounts.multisig.authentication;
+  const second = accounts.keyAndSecond.authentication;
+  const fake = (keyId) => ({ keyId, address: () => "x" });
+  const [first, other, third] = multisig.members;
+  const planned = (members, held) =>
+    id.planSigners({ ...accounts.multisig, authentication: { ...multisig, threshold: 2, members } }, HRP, held.map((entry) => fake(entry.key_id)));
+  const twice = (message) => (error) => error.code === "InvalidArgument" && error.message === message;
+
+  for (const spelling of [first.key_id, first.key_id.toUpperCase()]) {
+    const members = [first, { member: other.member, key_id: spelling }, third];
+    // The one key held is not two signers, and the record is refused with enough other keys too.
+    assert.throws(() => planned(members, [first]), twice("a member key id appears twice"));
+    assert.throws(() => planned(members, [first, third]), twice("a member key id appears twice"));
+    assert.throws(() => planned(members, [third]), twice("a member key id appears twice"));
+    assert.throws(
+      () => id.planSigners({ ...accounts.keyAndSecond, authentication: { ...second, key_id: first.key_id, second_key_id: spelling } }, HRP, [fake(first.key_id)]),
+      twice("the account key and the second key are the same key"),
+    );
+  }
+  assert.throws(() => planned([first, other, { ...third, member: other.member }], [first, other]), twice("a member number appears twice"));
+
+  // A right record gives the same plan as before, in any order.
+  assert.deepEqual(planned([third, other, first], [third, first]).options, { signers: [first.member, third.member] });
+});
+
 test("planSigners refuses malformed multisig records and invalid account details", () => {
   const multisig = accounts.multisig.authentication;
   const fake = (keyId) => ({ keyId, address: () => "x" });
